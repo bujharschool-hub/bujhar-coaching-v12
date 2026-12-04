@@ -24,11 +24,9 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Extract v12.1 ZIP and Verify JS
+      - name: Extract ZIP and Prepare Assets
         run: |
-          for z in *.zip; do
-            [ -f "$z" ] && unzip -o "$z"
-          done
+          for z in *.zip; do [ -f "$z" ] && unzip -o "$z"; done
           node --check www/firebase-sync.js
           node --check www/mcq-engine-200k.js
           node --check www/app.js
@@ -38,79 +36,14 @@ jobs:
       - name: Install Capacitor and Sync Android
         run: |
           npm install
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
+          if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
 
-      - name: Apply Circular Logo and WebView Settings
+      - name: Configure Circular Logo and Android Settings
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
-          python3 -c '
-          import os, glob
-          from PIL import Image, ImageOps
-          src_path = "app-icon.png" if os.path.exists("app-icon.png") else "www/app-icon.png"
-          if os.path.exists(src_path):
-              src = Image.open(src_path).convert("RGBA")
-              res_dir = "android/app/src/main/res"
-              densities = {"mipmap-mdpi": (48, 108), "mipmap-hdpi": (72, 162), "mipmap-xhdpi": (96, 216), "mipmap-xxhdpi": (144, 324), "mipmap-xxxhdpi": (192, 432)}
-              for folder, (legacy_sz, fg_sz) in densities.items():
-                  out_dir = os.path.join(res_dir, folder)
-                  os.makedirs(out_dir, exist_ok=True)
-                  base = Image.new("RGBA", (legacy_sz, legacy_sz), (255, 255, 255, 255))
-                  pad = max(2, int(legacy_sz * 0.06))
-                  logo_fit = ImageOps.contain(src, (legacy_sz - 2 * pad, legacy_sz - 2 * pad), Image.Resampling.LANCZOS)
-                  base.paste(logo_fit, ((legacy_sz - logo_fit.width) // 2, (legacy_sz - logo_fit.height) // 2), logo_fit)
-                  base.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
-                  base.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
-                  fg = Image.new("RGBA", (fg_sz, fg_sz), (0, 0, 0, 0))
-                  safe = int(fg_sz * 0.68)
-                  fg_fit = ImageOps.contain(src, (safe, safe), Image.Resampling.LANCZOS)
-                  fg.paste(fg_fit, ((fg_sz - fg_fit.width) // 2, (fg_sz - fg_fit.height) // 2), fg_fit)
-                  fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
-              bg_xml = os.path.join(res_dir, "values", "ic_launcher_background.xml")
-              os.makedirs(os.path.dirname(bg_xml), exist_ok=True)
-              with open(bg_xml, "w") as f:
-                  f.write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#FFFFFF</color>\n</resources>\n")
-          for jf in glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True):
-              with open(jf, "r") as f:
-                  s = f.read()
-              if "onBackPressed" not in s:
-                  idx = s.rfind("}")
-                  patch = "\n    @Override\n    public void onStart() {\n        super.onStart();\n        if (this.bridge != null && this.bridge.getWebView() != null) {\n            android.webkit.WebSettings ws = this.bridge.getWebView().getSettings();\n            ws.setJavaScriptEnabled(true);\n            ws.setDomStorageEnabled(true);\n            ws.setMediaPlaybackRequiresUserGesture(false);\n            ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n        }\n    }\n    @Override\n    public void onBackPressed() {\n        if (this.bridge != null && this.bridge.getWebView() != null && this.bridge.getWebView().canGoBack()) {\n            this.bridge.getWebView().goBack();\n        }\n    }\n}"
-                  with open(jf, "w") as f:
-                      f.write(s[:idx] + patch)
-          '
-
-      - name: Configure Android Permissions and Name
-        run: |
-          node -e '
-          const fs = require("fs");
-          const varsPath = "android/variables.gradle";
-          if (fs.existsSync(varsPath)) {
-            fs.writeFileSync(varsPath, fs.readFileSync(varsPath, "utf8").replace(/minSdkVersion\s*=\s*\d+/, "minSdkVersion = 24"));
-          }
-          const stringsPath = "android/app/src/main/res/values/strings.xml";
-          if (fs.existsSync(stringsPath)) {
-            let s = fs.readFileSync(stringsPath, "utf8")
-              .replace(/<string name="app_name">.*?<\/string>/, "<string name=\"app_name\">Bujhar Coaching Centre</string>")
-              .replace(/<string name="title_activity_main">.*?<\/string>/, "<string name=\"title_activity_main\">Bujhar Coaching Centre</string>");
-            fs.writeFileSync(stringsPath, s);
-          }
-          const manifestPath = "android/app/src/main/AndroidManifest.xml";
-          let m = fs.readFileSync(manifestPath, "utf8");
-          const perms = [
-            "<uses-permission android:name=\"android.permission.INTERNET\" />",
-            "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />",
-            "<uses-permission android:name=\"android.permission.CAMERA\" />",
-            "<uses-permission android:name=\"android.permission.RECORD_AUDIO\" />"
-          ];
-          let ins = "";
-          for (const p of perms) if (!m.includes(p)) ins += "    " + p + "\n";
-          if (ins) m = m.replace("<application", ins + "    <application");
-          if (!m.includes("usesCleartextTraffic")) m = m.replace("<application", "<application android:usesCleartextTraffic=\"true\"");
-          fs.writeFileSync(manifestPath, m);
-          '
+          python3 -c 'import os, glob; from PIL import Image, ImageOps; src_path = "app-icon.png" if os.path.exists("app-icon.png") else "www/app-icon.png"; src = Image.open(src_path).convert("RGBA"); res_dir = "android/app/src/main/res"; densities = {"mipmap-mdpi": (48, 108), "mipmap-hdpi": (72, 162), "mipmap-xhdpi": (96, 216), "mipmap-xxhdpi": (144, 324), "mipmap-xxxhdpi": (192, 432)}; [ (os.makedirs(os.path.join(res_dir, f), exist_ok=True), ImageOps.pad(src, (l, l), color=(255,255,255,255)).save(os.path.join(res_dir, f, "ic_launcher.png")), ImageOps.pad(src, (l, l), color=(255,255,255,255)).save(os.path.join(res_dir, f, "ic_launcher_round.png")), ImageOps.pad(src, (fg, fg), color=(0,0,0,0)).save(os.path.join(res_dir, f, "ic_launcher_foreground.png"))) for f, (l, fg) in densities.items() ]'
+          node -e 'const fs=require("fs"); if(fs.existsSync("android/variables.gradle")) fs.writeFileSync("android/variables.gradle", fs.readFileSync("android/variables.gradle","utf8").replace(/minSdkVersion\s*=\s*\d+/,"minSdkVersion = 24")); const sp="android/app/src/main/res/values/strings.xml"; if(fs.existsSync(sp)) fs.writeFileSync(sp, fs.readFileSync(sp,"utf8").replace(/<string name="app_name">.*?<\/string>/,"<string name=\"app_name\">Bujhar Coaching Centre</string>")); const mp="android/app/src/main/AndroidManifest.xml"; let m=fs.readFileSync(mp,"utf8"); if(!m.includes("usesCleartextTraffic")) m=m.replace("<application","<application android:usesCleartextTraffic=\"true\""); fs.writeFileSync(mp,m);'
 
       - name: Build Debug APK
         run: |
